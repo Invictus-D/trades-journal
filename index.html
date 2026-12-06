@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080808" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Trades" />
+  <title>Trades — XAUUSD · US100 · US30</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Supabase JS v2 CDN for Cloud Sync & Auth -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sticky Top Header, Risk Banner & Tabs -->
+    <div class="sticky-chrome">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="brand">
+          <button id="openSidebarBtn" class="btn-icon sidebar-trigger" type="button" aria-label="Open Menu">☰</button>
+          <span class="brand-mark">■</span>
+          <div>
+            <h1>Trades</h1>
+            <p class="subtitle">XAUUSD · US100 · US30 — <span id="syncModeLabel">LOCAL MODE</span></p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <span id="activeAccountPill" class="badge badge-outline">Main Account</span>
+          <button id="openModalBtn" class="btn btn-primary desktop-only" type="button">+ ADD TRADE</button>
+        </div>
+      </header>
+
+      <!-- Daily / Overall Risk Guardrail Banner -->
+      <div id="riskGuardBanner" class="risk-banner" hidden>
+        <span id="riskGuardText">⚠ DAILY LOSS LIMIT REACHED — STOP TRADING FOR TODAY</span>
+        <div class="risk-banner-right">
+          <span id="riskGuardToday" class="muted"></span>
+          <button id="breachRestoreBtn" class="btn btn-ghost btn-sm" type="button" hidden>RESTORE</button>
+          <button id="breachNewAccountBtn" class="btn btn-primary btn-sm" type="button" hidden>+ NEW ACCOUNT</button>
+        </div>
+      </div>
+
+      <!-- Primary Tab Navigation (Desktop / Tablet) -->
+      <nav class="app-tabs" aria-label="Primary Navigation">
+        <button class="app-tab active" data-tab-btn="overview" type="button">OVERVIEW</button>
+        <button class="app-tab" data-tab-btn="master" type="button">MASTER</button>
+        <button class="app-tab" data-tab-btn="calendar" type="button">CALENDAR</button>
+        <button class="app-tab" data-tab-btn="analytics" type="button">ANALYTICS</button>
+        <button class="app-tab" data-tab-btn="log" type="button">TRADE LOG <span id="tabLogCount" class="tab-badge">0</span></button>
+      </nav>
+    </div>
+
+    <!-- TAB 1: OVERVIEW -->
+    <div id="tab-overview" class="tab-view active" data-tab="overview">
+      <!-- Core Metrics -->
+      <section class="metrics-grid" aria-label="Performance Summary">
+        <div class="metric-card">
+          <span class="metric-label">NET P&amp;L</span>
+          <strong id="metricNetPnl" class="metric-value">$0.00</strong>
+          <span id="metricPnlSub" class="metric-sub">0 trades logged</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">WIN RATE</span>
+          <strong id="metricWinRate" class="metric-value">0.0%</strong>
+          <span id="metricWinLoss" class="metric-sub">0W · 0L · 0BE</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">PROFIT FACTOR</span>
+          <strong id="metricProfitFactor" class="metric-value">0.00</strong>
+          <span id="metricAvgRR" class="metric-sub">Avg R:R —</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">BEST INSTRUMENT</span>
+          <strong id="metricBestPair" class="metric-value">—</strong>
+          <span id="metricBestPairPnl" class="metric-sub">No closed trades</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">ACCOUNT / GROWTH</span>
+          <strong id="metricBalance" class="metric-value">$10,000</strong>
+          <span id="metricGrowth" class="metric-sub">+0.0% · Payouts: $0</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">TODAY P&amp;L / DRAWDOWN</span>
+          <strong id="metricTodayPnl" class="metric-value">$0.00</strong>
+          <span id="metricFeesSub" class="metric-sub">Daily: $0/$300 · Max: $0/$1000</span>
+        </div>
+      </section>
+
+      <!-- This Week & This Month Quick Summary -->
+      <section class="period-highlight-grid" aria-label="Current Week and Month">
+        <div class="metric-card">
+          <div class="period-card-head">
+            <span class="metric-label">THIS WEEK</span>
+            <span id="thisWeekRange" class="muted">—</span>
+          </div>
+          <strong id="thisWeekPnl" class="metric-value">$0.00</strong>
+          <span id="thisWeekSub" class="metric-sub">0W · 0L · 0% WR</span>
+        </div>
+        <div class="metric-card">
+          <div class="period-card-head">
+            <span class="metric-label">THIS MONTH</span>
+            <span id="thisMonthLabel" class="muted">—</span>
+          </div>
+          <strong id="thisMonthPnl" class="metric-value">$0.00</strong>
+          <span id="thisMonthSub" class="metric-sub">0W · 0L · 0% WR</span>
+        </div>
+      </section>
+
+      <!-- Instrument Breakdown -->
+      <section id="pairStrip" class="pair-strip" aria-label="Instrument Breakdown"></section>
+
+      <!-- Equity Curve -->
+      <section class="panel chart-panel">
+        <div class="panel-header">
+          <h2>CUMULATIVE P&amp;L CURVE</h2>
+          <span id="chartRangeLabel" class="muted">ALL TIME</span>
+        </div>
+        <div class="chart-wrap">
+          <svg id="equityChart" viewBox="0 0 800 180" preserveAspectRatio="none" aria-label="Equity Curve"></svg>
+          <div id="chartEmpty" class="chart-empty">Log at least 1 trade to render equity curve.</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 1.5: MASTER (ALL ACCOUNTS) -->
+    <div id="tab-master" class="tab-view" data-tab="master" hidden>
+      <section class="metrics-grid metrics-grid-4" aria-label="Master Portfolio Summary">
+        <div class="metric-card">
+          <span class="metric-label">TOTAL CAPITAL (ALL)</span>
+          <strong id="masterTotalCapital" class="metric-value">$0</strong>
+          <span id="masterAccountCount" class="metric-sub">0 accounts</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">COMBINED BALANCE</span>
+          <strong id="masterTotalBalance" class="metric-value">$0</strong>
+          <span id="masterTotalCyclePnl" class="metric-sub">Cycle P&amp;L: $0.00</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">ALL-TIME NET P&amp;L</span>
+          <strong id="masterAllTimePnl" class="metric-value">$0.00</strong>
+          <span id="masterTotalTrades" class="metric-sub">0 total trades</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">TOTAL PAYOUTS</span>
+          <strong id="masterTotalPayouts" class="metric-value pnl-pos">$0.00</strong>
+          <span class="metric-sub">Withdrawn across all accounts</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>ALL ACCOUNTS MASTER VIEW</h2>
+          <button id="masterNewAccountBtn" class="btn btn-primary btn-sm" type="button">+ NEW ACCOUNT</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ACCOUNT</th>
+                <th>SIZE</th>
+                <th>BALANCE</th>
+                <th>CYCLE P&amp;L</th>
+                <th>GROWTH</th>
+                <th>DAILY DD</th>
+                <th>OVERALL DD</th>
+                <th>PAYOUTS</th>
+                <th>TRADES</th>
+                <th class="text-right">ACTION</th>
+              </tr>
+            </thead>
+            <tbody id="masterTableBody"></tbody>
+          </table>
+          <div id="masterMobileCards" class="mobile-trade-cards"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 2: CALENDAR -->
+    <div id="tab-calendar" class="tab-view" data-tab="calendar" hidden>
+      <section class="analytics-split">
+        <div class="panel calendar-panel">
+          <div class="panel-header">
+            <div>
+              <h2>DAY-WISE P&amp;L CALENDAR</h2>
+              <span id="calendarMonthSummary" class="muted">0 trades · $0.00</span>
+            </div>
+            <div class="calendar-nav">
+              <button id="calPrevBtn" class="btn btn-ghost btn-sm" type="button">◀</button>
+              <span id="calMonthTitle" class="cal-month-title">DEC 2026</span>
+              <button id="calNextBtn" class="btn btn-ghost btn-sm" type="button">▶</button>
+              <button id="calTodayBtn" class="btn btn-ghost btn-sm" type="button">TODAY</button>
+            </div>
+          </div>
+          <div class="calendar-wrap">
+            <div class="calendar-weekdays">
+              <span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span><span class="cal-wk-col">WEEK</span>
+            </div>
+            <div id="calendarGrid" class="calendar-grid"></div>
+          </div>
+        </div>
+
+        <div class="panel period-panel">
+          <div class="panel-header">
+            <h2>WEEKLY / MONTHLY</h2>
+            <div class="tab-group">
+              <button id="tabWeeklyBtn" class="btn btn-sm btn-primary" type="button">WEEKLY</button>
+              <button id="tabMonthlyBtn" class="btn btn-sm btn-ghost" type="button">MONTHLY</button>
+            </div>
+          </div>
+          <div class="period-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>PERIOD</th>
+                  <th>TRADES</th>
+                  <th>W / L</th>
+                  <th>WIN %</th>
+                  <th class="text-right">NET P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody id="periodTableBody"></tbody>
+            </table>
+            <div id="periodEmpty" class="empty-state" hidden>No period data yet.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 3: ANALYTICS -->
+    <div id="tab-analytics" class="tab-view" data-tab="analytics" hidden>
+      <!-- Extremes & Streaks -->
+      <section class="metrics-grid metrics-grid-4" aria-label="Trade Extremes and Streaks">
+        <div class="metric-card">
+          <span class="metric-label">BEST WIN TRADE</span>
+          <strong id="metricBestTrade" class="metric-value">$0.00</strong>
+          <span id="metricBestTradeSub" class="metric-sub">—</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">WORST LOSS TRADE</span>
+          <strong id="metricWorstTrade" class="metric-value">$0.00</strong>
+          <span id="metricWorstTradeSub" class="metric-sub">—</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">AVG WIN / AVG LOSS</span>
+          <strong id="metricAvgWinLoss" class="metric-value">$0 / $0</strong>
+          <span id="metricExpectancy" class="metric-sub">Expectancy $0.00/trade</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">STREAKS (MAX W / L)</span>
+          <strong id="metricStreaks" class="metric-value">0W / 0L</strong>
+          <span id="metricCurrentStreak" class="metric-sub">Current: —</span>
+        </div>
+      </section>
+
+      <!-- Donut Analytics Row -->
+      <section class="donuts-grid" aria-label="Visual Breakdown">
+        <div class="panel donut-card">
+          <div class="panel-header">
+            <h2>OUTCOME SPLIT</h2>
+            <span class="muted">W / L / BE</span>
+          </div>
+          <div class="donut-body">
+            <svg id="donutOutcome" class="donut-svg" viewBox="0 0 120 120" aria-label="Outcome Donut Chart"></svg>
+            <div id="legendOutcome" class="donut-legend"></div>
+          </div>
+        </div>
+
+        <div class="panel donut-card">
+          <div class="panel-header">
+            <h2>INSTRUMENT SHARE</h2>
+            <span class="muted">XAU · US100 · US30</span>
+          </div>
+          <div class="donut-body">
+            <svg id="donutSymbol" class="donut-svg" viewBox="0 0 120 120" aria-label="Instrument Donut Chart"></svg>
+            <div id="legendSymbol" class="donut-legend"></div>
+          </div>
+        </div>
+
+        <div class="panel donut-card">
+          <div class="panel-header">
+            <h2>DIRECTION &amp; SESSION</h2>
+            <span class="muted">BUY vs SELL</span>
+          </div>
+          <div class="donut-body">
+            <svg id="donutSide" class="donut-svg" viewBox="0 0 120 120" aria-label="Direction Donut Chart"></svg>
+            <div id="legendSide" class="donut-legend"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Edge Finder: Session & Setup/Tag Analytics -->
+      <section class="analytics-split" aria-label="Session and Setup Edge">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>SESSION EDGE</h2>
+            <span class="muted">NY · LONDON · ASIAN · OVERLAP</span>
+          </div>
+          <div class="period-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>SESSION</th>
+                  <th>TRADES</th>
+                  <th>W / L</th>
+                  <th>WIN %</th>
+                  <th class="text-right">NET P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody id="sessionTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>SETUP &amp; TAGS EDGE</h2>
+            <div class="tab-group">
+              <button id="tabSetupBtn" class="btn btn-sm btn-primary" type="button">SETUPS</button>
+              <button id="tabTagsBtn" class="btn btn-sm btn-ghost" type="button">TAGS</button>
+            </div>
+          </div>
+          <div class="period-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>NAME</th>
+                  <th>TRADES</th>
+                  <th>WIN %</th>
+                  <th class="text-right">NET P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody id="edgeTableBody"></tbody>
+            </table>
+            <div id="edgeEmpty" class="empty-state" hidden>No setup or tag data yet.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 4: TRADE LOG -->
+    <div id="tab-log" class="tab-view" data-tab="log" hidden>
+      <section class="panel" id="tradeLogSection">
+        <div class="panel-header table-header">
+          <div class="log-title-wrap">
+            <h2>TRADE LOG</h2>
+            <button id="clearDayFilterBtn" class="btn btn-ghost btn-sm" type="button" hidden>
+              DAY: <span id="selectedDayLabel"></span> ✕
+            </button>
+          </div>
+          <div class="filters">
+            <select id="filterSymbol" aria-label="Filter by symbol">
+              <option value="ALL">ALL SYMBOLS</option>
+            </select>
+            <select id="filterSide" aria-label="Filter by direction">
+              <option value="ALL">ALL SIDES</option>
+              <option value="BUY">BUY / LONG</option>
+              <option value="SELL">SELL / SHORT</option>
+            </select>
+            <select id="filterResult" aria-label="Filter by outcome">
+              <option value="ALL">ALL OUTCOMES</option>
+              <option value="WIN">WIN</option>
+              <option value="LOSS">LOSS</option>
+              <option value="BE">BREAKEVEN</option>
+            </select>
+            <input id="searchInput" type="search" placeholder="Search setup, notes..." aria-label="Search trades" />
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>DATE / SESSION</th>
+                <th>SYMBOL</th>
+                <th>SIDE</th>
+                <th>LOTS</th>
+                <th>ENTRY → EXIT</th>
+                <th>SL / TP</th>
+                <th>R:R</th>
+                <th>P&amp;L ($)</th>
+                <th>SETUP / NOTES</th>
+                <th class="text-right">ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody id="tradeTableBody"></tbody>
+          </table>
+          <div id="mobileTradeCards" class="mobile-trade-cards"></div>
+          <div id="emptyState" class="empty-state">
+            No trades found. Tap <strong>+ ADD TRADE</strong> to log your first Gold, US100, or US30 trade.
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="app-footer">
+      <span>Developed by <strong>Deepak</strong> <span class="footer-heart" aria-label="love">♥</span></span>
+      <span>·</span>
+      <span>
+        Built with <strong>Gemini</strong>
+        <svg class="gemini-logo" viewBox="0 0 24 24" aria-hidden="true">
+          <defs>
+            <linearGradient id="geminiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#4285F4" />
+              <stop offset="50%" stop-color="#9B72CB" />
+              <stop offset="100%" stop-color="#D96570" />
+            </linearGradient>
+          </defs>
+          <path fill="url(#geminiGrad)" d="M12 1C12.3 6.8 17.2 11.7 23 12C17.2 12.3 12.3 17.2 12 23C11.7 17.2 6.8 12.3 1 12C6.8 11.7 11.7 6.8 12 1Z" />
+        </svg>
+      </span>
+    </footer>
+  </div>
+
+  <!-- Slide-out Sidebar Drawer -->
+  <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+  <aside id="sidebarDrawer" class="sidebar-drawer" aria-label="App Menu" hidden>
+    <div class="sidebar-header">
+      <div class="brand">
+        <span class="brand-mark">■</span>
+        <div>
+          <h3>TRADES MENU</h3>
+          <p class="subtitle">SETTINGS &amp; TOOLS</p>
+        </div>
+      </div>
+      <button id="closeSidebarBtn" class="btn-icon" type="button" aria-label="Close Menu">✕</button>
+    </div>
+
+    <div class="sidebar-body">
+      <div class="sidebar-group">
+        <span class="field-label">ACTIVE ACCOUNT</span>
+        <select id="accountSelect" class="theme-select full-width" aria-label="Select Trading Account"></select>
+        <button id="riskModalBtn" class="btn btn-ghost full-width" type="button">⚙ ACCOUNTS / RISK / PAYOUTS</button>
+      </div>
+
+      <div class="sidebar-group">
+        <span class="field-label">APPEARANCE</span>
+        <select id="themeSelect" class="theme-select full-width" aria-label="Select Theme">
+          <option value="mono-dark">◐ MONO DARK</option>
+          <option value="mono-light">○ MONO LIGHT</option>
+          <option value="midnight-gold">◆ GOLD OBSIDIAN</option>
+          <option value="terminal-green">▣ TERMINAL</option>
+          <option value="ocean-slate">◈ OCEAN SLATE</option>
+          <option value="liquid-glass">◌ LIQUID GLASS</option>
+        </select>
+      </div>
+
+      <div class="sidebar-group">
+        <span class="field-label">CLOUD &amp; INSTALL</span>
+        <button id="cloudModalBtn" class="btn btn-ghost full-width" type="button">☁ CLOUD SYNC</button>
+        <button id="installAppBtn" class="btn btn-ghost full-width" type="button">⊕ INSTALL APP</button>
+      </div>
+
+      <div class="sidebar-group">
+        <span class="field-label">DATA &amp; BACKUP</span>
+        <button id="exportCsvBtn" class="btn btn-ghost full-width" type="button">↓ EXPORT CSV</button>
+        <button id="exportJsonBtn" class="btn btn-ghost full-width" type="button">↓ JSON BACKUP</button>
+        <label class="btn btn-ghost file-btn full-width" title="Import JSON backup">
+          ↑ IMPORT BACKUP
+          <input id="importJsonInput" type="file" accept=".json" hidden />
+        </label>
+        <button id="clearAllBtn" class="btn btn-ghost full-width" type="button">✕ CLEAR ACCOUNT TRADES</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile Bottom App Bar (6-Slot Native Navigation) -->
+  <nav class="mobile-bottom-bar" aria-label="Mobile Navigation">
+    <button class="mobile-nav-btn active" data-tab-btn="overview" type="button">OVW</button>
+    <button class="mobile-nav-btn" data-tab-btn="master" type="button">ALL</button>
+    <button class="mobile-nav-btn" data-tab-btn="calendar" type="button">CAL</button>
+    <button id="mobileAddBtn" class="mobile-nav-btn mobile-nav-primary" type="button">+</button>
+    <button class="mobile-nav-btn" data-tab-btn="analytics" type="button">STATS</button>
+    <button class="mobile-nav-btn" data-tab-btn="log" type="button">LOG</button>
+  </nav>
+
+  <!-- Add / Edit Trade Modal -->
+  <div id="tradeModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <h3 id="modalTitle">LOG NEW TRADE</h3>
+        <button id="closeModalBtn" class="btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+
+      <form id="tradeForm" class="trade-form">
+        <input type="hidden" id="tradeId" />
+
+        <div class="form-row three-col">
+          <label>
+            <span>SYMBOL *</span>
+            <select id="symbolInput" required></select>
+          </label>
+
+          <label>
+            <span>DIRECTION *</span>
+            <select id="sideInput" required>
+              <option value="BUY">BUY (Long)</option>
+              <option value="SELL">SELL (Short)</option>
+            </select>
+          </label>
+
+          <label>
+            <span>SESSION</span>
+            <select id="sessionInput">
+              <option value="NY">New York</option>
+              <option value="LONDON">London</option>
+              <option value="ASIAN">Asian</option>
+              <option value="OVERLAP">LDN/NY Overlap</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-row four-col">
+          <label>
+            <span>DATE &amp; TIME *</span>
+            <input id="dateInput" type="datetime-local" required />
+          </label>
+
+          <label>
+            <span>LOT SIZE *</span>
+            <input id="lotInput" type="number" step="0.01" min="0.01" placeholder="0.10" required />
+          </label>
+
+          <label>
+            <span>GROSS P&amp;L ($) *</span>
+            <input id="pnlInput" type="number" step="0.01" placeholder="e.g. 240.50 or -110" required />
+          </label>
+
+          <label>
+            <span>FEE / SWAP ($)</span>
+            <input id="commissionInput" type="number" step="0.01" min="0" placeholder="0.00" />
+          </label>
+        </div>
+
+        <!-- Built-in Lot Size Calculator -->
+        <div class="calc-box">
+          <div class="calc-head">
+            <span>LOT SIZE CALCULATOR</span>
+            <button id="applyLotCalcBtn" class="btn btn-ghost btn-sm" type="button">APPLY LOT →</button>
+          </div>
+          <div class="form-row three-col">
+            <label>
+              <span>RISK ($)</span>
+              <input id="calcRiskInput" type="number" step="1" min="1" placeholder="100" />
+            </label>
+            <label>
+              <span>SL DISTANCE (PTS)</span>
+              <input id="calcSlDistInput" type="number" step="0.1" min="0.1" placeholder="5.0" />
+            </label>
+            <label>
+              <span>ESTIMATED LOTS</span>
+              <input id="calcResultInput" type="text" readonly placeholder="0.00" />
+            </label>
+          </div>
+        </div>
+
+        <div class="form-row four-col">
+          <label>
+            <span>ENTRY PRICE *</span>
+            <input id="entryInput" type="number" step="any" placeholder="2650.50" required />
+          </label>
+
+          <label>
+            <span>EXIT PRICE *</span>
+            <input id="exitInput" type="number" step="any" placeholder="2662.00" required />
+          </label>
+
+          <label>
+            <span>STOP LOSS</span>
+            <input id="slInput" type="number" step="any" placeholder="2644.00" />
+          </label>
+
+          <label>
+            <span>TAKE PROFIT</span>
+            <input id="tpInput" type="number" step="any" placeholder="2665.00" />
+          </label>
+        </div>
+
+        <div class="form-row two-col">
+          <label>
+            <span>SETUP / STRATEGY</span>
+            <input id="setupInput" type="text" placeholder="e.g. NY Open Liquidity Sweep, FVG" />
+          </label>
+
+          <label>
+            <span>RISK : REWARD (AUTO / CUSTOM)</span>
+            <input id="rrInput" type="text" placeholder="Auto-calculated if SL set" />
+          </label>
+        </div>
+
+        <div class="full-width">
+          <span class="field-label">PSYCHOLOGY / DISCIPLINE TAGS</span>
+          <div id="tagSelector" class="tag-selector">
+            <button type="button" class="tag-pill" data-tag="Followed Plan">Followed Plan</button>
+            <button type="button" class="tag-pill" data-tag="FOMO">FOMO</button>
+            <button type="button" class="tag-pill" data-tag="Revenge">Revenge</button>
+            <button type="button" class="tag-pill" data-tag="Early Exit">Early Exit</button>
+            <button type="button" class="tag-pill" data-tag="Overtrading">Overtrading</button>
+            <button type="button" class="tag-pill" data-tag="News Spike">News Spike</button>
+          </div>
+        </div>
+
+        <label class="full-width">
+          <span>NOTES / PSYCHOLOGY / MISTAKES</span>
+          <textarea id="notesInput" rows="3" placeholder="Execution quality, emotion, rule adherence..."></textarea>
+        </label>
+
+        <div class="form-row two-col align-end">
+          <label>
+            <span>CHART SCREENSHOT (OPTIONAL)</span>
+            <input id="screenshotInput" type="file" accept="image/*" />
+          </label>
+          <div id="screenshotPreviewWrap" class="screenshot-preview-wrap" hidden>
+            <img id="screenshotPreview" alt="Trade screenshot preview" />
+            <button id="removeScreenshotBtn" type="button" class="btn btn-ghost btn-sm">REMOVE IMAGE</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="cancelModalBtn" class="btn btn-ghost" type="button">CANCEL</button>
+          <button class="btn btn-primary" type="submit">SAVE TRADE</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Accounts, Drawdown, Payout & Custom Pairs Modal -->
+  <div id="riskModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="riskModalTitle">
+      <div class="modal-header">
+        <h3 id="riskModalTitle">ACCOUNTS · DRAWDOWN · PAYOUTS · PAIRS</h3>
+        <button id="closeRiskModalBtn" class="btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+      <div class="trade-form">
+        <!-- Active Account Settings -->
+        <form id="riskForm" class="cloud-section" style="border-top:none;padding-top:0;">
+          <div class="form-row two-col">
+            <label>
+              <span>ACTIVE ACCOUNT NAME</span>
+              <input id="accountNameInput" type="text" placeholder="e.g. FTMO 10K" required />
+            </label>
+            <label>
+              <span>ACCOUNT SIZE ($)</span>
+              <input id="startingCapInput" type="number" step="1" min="1" required />
+            </label>
+          </div>
+          <div class="form-row two-col">
+            <label>
+              <span>DAILY DRAWDOWN LIMIT ($)</span>
+              <input id="dailyLossLimitInput" type="number" step="1" min="1" required />
+            </label>
+            <label>
+              <span>OVERALL DRAWDOWN LIMIT ($)</span>
+              <input id="overallLossLimitInput" type="number" step="1" min="1" required />
+            </label>
+          </div>
+          <div class="cloud-actions">
+            <button class="btn btn-primary" type="submit">SAVE ACCOUNT</button>
+            <button id="newAccountBtn" class="btn btn-ghost" type="button">+ NEW ACCOUNT</button>
+            <button id="toggleBreachBtn" class="btn btn-ghost" type="button">MARK BREACHED</button>
+            <button id="deleteAccountBtn" class="btn btn-ghost" type="button">DEL ACCOUNT</button>
+          </div>
+        </form>
+
+        <!-- Payout & Cycle Reset (Per-Account) -->
+        <div class="cloud-section">
+          <span id="payoutAccountHeading" class="field-label">PAYOUTS &amp; CYCLE RESET</span>
+          <div class="form-row two-col">
+            <label>
+              <span>PAYOUT AMOUNT ($)</span>
+              <input id="payoutAmountInput" type="number" step="0.01" min="1" placeholder="e.g. 850" />
+            </label>
+            <label>
+              <span>PAYOUT NOTE (OPTIONAL)</span>
+              <input id="payoutNoteInput" type="text" placeholder="e.g. Bi-weekly split" />
+            </label>
+          </div>
+          <div class="cloud-actions">
+            <button id="takePayoutResetBtn" class="btn btn-primary" type="button">💸 ADD PAYOUT &amp; RESET</button>
+            <button id="addPayoutOnlyBtn" class="btn btn-ghost" type="button">+ PAYOUT ONLY</button>
+            <button id="clearCycleResetBtn" class="btn btn-ghost" type="button" hidden>↺ UNDO RESET</button>
+          </div>
+          <div id="payoutHistoryList" class="payout-list"></div>
+        </div>
+
+        <!-- Custom Trading Pairs -->
+        <div class="cloud-section">
+          <span class="field-label">TRADING PAIRS (DEFAULT + CUSTOM)</span>
+          <div class="form-row three-col">
+            <label>
+              <span>PAIR SYMBOL</span>
+              <input id="newPairSymbolInput" type="text" placeholder="e.g. EURUSD" />
+            </label>
+            <label>
+              <span>LABEL</span>
+              <input id="newPairLabelInput" type="text" placeholder="e.g. FOREX" />
+            </label>
+            <label>
+              <span>$/PT PER 1.0 LOT</span>
+              <input id="newPairValInput" type="number" step="0.01" min="0.01" placeholder="10" />
+            </label>
+          </div>
+          <div class="cloud-actions">
+            <button id="addPairBtn" class="btn btn-ghost" type="button">+ ADD PAIR</button>
+          </div>
+          <div id="pairListWrap" class="tag-selector"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="cancelRiskModalBtn" class="btn btn-ghost" type="button">CLOSE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud Sync & Auth Modal -->
+  <div id="cloudModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
+      <div class="modal-header">
+        <h3 id="cloudModalTitle">CLOUD SYNC (SUPABASE)</h3>
+        <button id="closeCloudModalBtn" class="btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+
+      <div class="trade-form">
+        <p class="muted" id="cloudStatusText">Not connected to cloud. Configure Supabase below to sync across phone &amp; desktop.</p>
+
+        <form id="cloudConfigForm" class="cloud-section">
+          <div class="form-row two-col">
+            <label>
+              <span>SUPABASE PROJECT URL</span>
+              <input id="sbUrlInput" type="url" placeholder="https://xyzcompany.supabase.co" required />
+            </label>
+            <label>
+              <span>SUPABASE ANON PUBLIC KEY</span>
+              <input id="sbKeyInput" type="text" placeholder="eyJhbGciOi..." required />
+            </label>
+          </div>
+          <div class="cloud-actions">
+            <button class="btn btn-primary" type="submit">CONNECT CLOUD</button>
+            <button id="disconnectCloudBtn" class="btn btn-ghost" type="button">DISCONNECT</button>
+          </div>
+        </form>
+
+        <div id="authSection" class="cloud-section" hidden>
+          <div id="signedOutBox">
+            <div class="form-row two-col">
+              <label>
+                <span>EMAIL</span>
+                <input id="authEmailInput" type="email" placeholder="trader@example.com" />
+              </label>
+              <label>
+                <span>PASSWORD</span>
+                <input id="authPasswordInput" type="password" placeholder="Min 6 characters" />
+              </label>
+            </div>
+            <div class="cloud-actions">
+              <button id="signInBtn" class="btn btn-primary" type="button">SIGN IN</button>
+              <button id="signUpBtn" class="btn btn-ghost" type="button">CREATE ACCOUNT</button>
+            </div>
+          </div>
+
+          <div id="signedInBox" hidden>
+            <p class="muted">Signed in as: <strong id="userEmailLabel"></strong></p>
+            <div class="cloud-actions">
+              <button id="syncNowBtn" class="btn btn-primary" type="button">↻ SYNC NOW</button>
+              <button id="uploadLocalBtn" class="btn btn-ghost" type="button">↑ PUSH LOCAL TO CLOUD</button>
+              <button id="signOutBtn" class="btn btn-ghost" type="button">SIGN OUT</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Install App Guide Modal -->
+  <div id="installModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="installModalTitle">
+      <div class="modal-header">
+        <h3 id="installModalTitle">INSTALL TRADES APP</h3>
+        <button id="closeInstallModalBtn" class="btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+      <div class="trade-form">
+        <p class="muted">Install <strong>Trades</strong> on your phone home screen for full-screen app experience:</p>
+        <div class="cloud-section">
+          <strong>ANDROID (CHROME / BRAVE / EDGE)</strong>
+          <p class="muted">1. Tap the <strong>⋮</strong> (3-dot menu) at top-right of browser.<br>2. Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+        </div>
+        <div class="cloud-section">
+          <strong>IPHONE / IPAD (SAFARI)</strong>
+          <p class="muted">1. Open this link in <strong>Safari</strong>.<br>2. Tap the <strong>Share</strong> icon (□↑) at the bottom.<br>3. Scroll down and tap <strong>Add to Home Screen</strong>.</p>
+        </div>
+        <div class="modal-footer">
+          <button id="closeInstallOkBtn" class="btn btn-primary" type="button">GOT IT</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screenshot Viewer Modal -->
+  <div id="imageModal" class="modal-backdrop" hidden>
+    <div class="modal image-modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3>TRADE CHART</h3>
+        <button id="closeImageModalBtn" class="btn-icon" type="button" aria-label="Close image">✕</button>
+      </div>
+      <div class="image-modal-body">
+        <img id="fullScreenshotImg" alt="Full trade chart" />
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
